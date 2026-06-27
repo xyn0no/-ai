@@ -70,7 +70,7 @@ export default function AppEntry() {
   }
 
   // ====== Home ======
-  return <HomeScreen onEnterChat={handleEnterChat} />;
+  return <HomeScreen onEnterChat={handleEnterChat} onResetKey={() => setScreen({ name: 'setup' })} />;
 }
 
 const styles = StyleSheet.create({

@@ -18,6 +18,8 @@ import {
   StatusBar,
   Platform,
   TouchableOpacity,
+  LayoutAnimation,
+  Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
@@ -221,7 +223,7 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
   const personaRef = useRef(new PersonaLoader());
   const emotionsRef = useRef(new EmotionalStateMachine());
   const historyRef = useRef<HistoryTurn[]>([]);
-  const sceneRef = useRef<Scene | null>(null);
+  const sceneRef = useRef<{ scene: Scene; ts: number } | null>(null);
   const personalityRef = useRef<Personality>('loving');
   const settingsRef = useRef({ yandereAutoNaughty: true, noDescriptions: false });
   const flatListRef = useRef<FlatList>(null);
@@ -279,7 +281,7 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
       time: formatTime(),
     };
 
-    setMessages(prev => [...prev, userMsg]);
+    addMessage(userMsg);
     setLoading(true);
     setStatusText('...');
 
@@ -308,9 +310,22 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
       const newPersonality = detectPersonality(text);
       personalityRef.current = newPersonality;
 
+      // 2.5 危机检测（拦截，不调 AI）
+      if (/想死|自杀|自残|割腕|跳楼|不想活|结束.*生命|活.*下去|没意思.*活/.test(text)) {
+        const crisisMsg = {
+          id: `s-${Date.now()}`,
+          text: '🌸雨凝: （看到你的消息心猛地揪紧了——手指发抖打不出字。深呼吸了好几次才让自己冷静下来。）\n\n不要。不管发生什么都不值得。你还有我——我在这里。如果你需要专业帮助，可以拨打 010-82951332（24小时心理援助热线）。\n\n先跟我说说发生了什么好不好？',
+          isUser: false as const,
+          time: formatTime(),
+        };
+        addMessage(crisisMsg);
+        setStatusText('❤️ 我在这里');
+        throw { name: 'CrisisIntercept' }; // 跳过正常流程
+      }
+
       // 3. 场景检测
       const scene = detectScene(text);
-      if (scene) sceneRef.current = scene;
+      if (scene) sceneRef.current = { scene, ts: Date.now() };
 
       // 4. 病娇自主发情（随机触发）
       const userIsNsfw = /操|鸡巴|逼|射|深喉|后入|内射|口爆|高潮|母狗|骚|做爱|干.*死|操.*死/.test(text);
@@ -360,9 +375,16 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
       // 添加上下文（仅群聊需要额外的人格/场景上下文，单人已在buildSingleGirlPrompt中处理）
       if (isGroup) {
         const personalityCtx = getPersonalityContext(newPersonality);
-        const sceneCtx = sceneRef.current
-          ? `🎬 他当前在"${sceneRef.current.name}"${sceneRef.current.emoji}。${sceneRef.current.hint}`
-          : '';
+        // 场景过期检查
+        let sceneCtx = '';
+        if (sceneRef.current) {
+          if (Date.now() - sceneRef.current.ts < CONFIG.sceneTtlMs) {
+            const s = sceneRef.current.scene;
+            sceneCtx = `🎬 他当前在"${s.name}"${s.emoji}。${s.hint}`;
+          } else {
+            sceneRef.current = null; // 过期
+          }
+        }
         const dynamicCtx = getDynamicContext(settings);
         const contexts = [personalityCtx, dynamicCtx, sceneCtx].filter(Boolean);
         if (contexts.length > 0) {
@@ -428,7 +450,7 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
             isUser: false as const,
             time: formatTime(),
           };
-          setMessages(prev => [...prev, aiMsg]);
+          addMessage(aiMsg);
           fullAssistant += (fullAssistant ? '\n' : '') + sisMsg;
           setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 50);
         }
@@ -467,8 +489,9 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
       setStatusText(`${newState.emoji || '🌸'} ${newState.label}`);
 
     } catch (e: any) {
-      // 取消或超时
-      if (e?.name === 'AbortError' || controller.signal.aborted) {
+      if (e?.name === 'CrisisIntercept') {
+        // 危机消息已显示，静默跳过
+      } else if (e?.name === 'AbortError' || controller.signal.aborted) {
         if (!cancelFlagRef.current) {
           // 超时 → 友好提示
           setStatusText('⏰ 她们睡着了...再试一次？');
@@ -481,7 +504,7 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
           isUser: false as const,
           time: formatTime(),
         };
-        setMessages(prev => [...prev, errMsg]);
+        addMessage(errMsg);
         setStatusText('⚠️ 错误');
       }
     } finally {
@@ -567,6 +590,7 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
 
     // 删除从该用户消息起的所有消息
     const newMessages = messages.slice(0, userMsgIndex);
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setMessages(newMessages);
 
     // 同步删除 historyRef
@@ -603,6 +627,7 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
       if (!hasUserAfter) deletedTurns = 0.5;
     }
 
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setMessages(newMessages);
 
     // 计算新的history长度
@@ -617,15 +642,48 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
     }, 1500);
   }, [messages]);
 
+  // 带动画添加消息
+  const addMessages = useCallback((newMsgs: Array<{ id: string; text: string; isUser: boolean; time: string }>) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setMessages(prev => [...prev, ...newMsgs]);
+  }, []);
+
+  const addMessage = useCallback((msg: { id: string; text: string; isUser: boolean; time: string }) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setMessages(prev => [...prev, msg]);
+  }, []);
+
+  // 打字动画——循环三个点
+  const dotsRef = useRef(0);
+  const [dots, setDots] = useState('');
+  useEffect(() => {
+    if (!loading) { setDots(''); return; }
+    const iv = setInterval(() => {
+      dotsRef.current = (dotsRef.current + 1) % 4;
+      setDots('.'.repeat(dotsRef.current));
+    }, 500);
+    return () => clearInterval(iv);
+  }, [loading]);
+
+  // 每个女孩的主题色
+  const girlThemes: Record<string, { primary: string; light: string; bg: string }> = {
+    yuning:   { primary: '#FF6B9D', light: '#FFD0DD', bg: '#FFF5F7' },
+    yufei:    { primary: '#5BA4CF', light: '#C9E4F0', bg: '#F5F9FB' },
+    yushuang: { primary: '#9B7EC4', light: '#DDD0EE', bg: '#F8F5FB' },
+    yuhan:    { primary: '#6BAF9E', light: '#C8E6DD', bg: '#F5FAF8' },
+    group:    { primary: '#FF4088', light: '#FFD0DD', bg: '#FFF5F7' },
+  };
+  const theme = isGroup ? girlThemes.group : (girlThemes[girl!] || girlThemes.yuning);
+
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.light + '40' }]} edges={['top']}>
+      <StatusBar barStyle="dark-content" backgroundColor={theme.light + '40'} />
 
       {/* 顶部栏 */}
-      <View style={styles.header}>
+      <View style={[styles.header, { borderBottomColor: theme.light }]}>
         {/* 返回按钮 */}
         <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.6}>
-          <Text style={styles.backArrow}>←</Text>
+          <Text style={[styles.backArrow, { color: theme.primary }]}>←</Text>
         </TouchableOpacity>
 
         <View style={styles.headerLeft}>
@@ -633,7 +691,7 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
             {isGroup ? '🌸' : (girl === 'yuning' ? '🌸' : girl === 'yufei' ? '❄️' : girl === 'yushuang' ? '💎' : '📚')}
           </Text>
           <View>
-            <Text style={styles.headerTitle}>
+            <Text style={[styles.headerTitle, { color: theme.primary }]}>
               {isGroup ? '凝爱' : (girl === 'yuning' ? '雨凝' : girl === 'yufei' ? '雨霏' : girl === 'yushuang' ? '雨霜' : '雨涵')}
             </Text>
             <Text style={styles.headerStatus}>{statusText || '在线'}</Text>
@@ -680,7 +738,9 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
       {loading && (
         <TouchableOpacity style={styles.loadingBar} onPress={handleCancel} activeOpacity={0.7}>
           <ActivityIndicator size="small" color="#FF6B9D" />
-          <Text style={styles.loadingText} numberOfLines={1}>{statusText || '她们在输入...'}</Text>
+          <Text style={styles.loadingText} numberOfLines={1}>
+            {statusText || '她们在输入'}{dots}
+          </Text>
           <Text style={styles.loadingHint}>（点击取消）</Text>
         </TouchableOpacity>
       )}
@@ -758,7 +818,6 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 17,
     fontWeight: 'bold',
-    color: '#FF4088',
   },
   headerStatus: {
     fontSize: 11,

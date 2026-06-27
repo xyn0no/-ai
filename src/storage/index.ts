@@ -85,6 +85,12 @@ export async function saveChatHistory(history: HistoryTurn[], chatId?: ChatId): 
   await AsyncStorage.setItem(historyKey(cid), JSON.stringify(trimmed));
 }
 
+/** 清空指定聊天记录 */
+export async function clearChatHistory(chatId?: ChatId): Promise<void> {
+  const cid = chatId || 'group';
+  await AsyncStorage.removeItem(historyKey(cid));
+}
+
 /** 获取所有聊天的最后一条消息（用于首页预览） */
 export async function getChatPreviews(): Promise<Array<{ chatId: ChatId; lastMsg: string; lastTime: string }>> {
   const ids: ChatId[] = ['yuning', 'yufei', 'yushuang', 'yuhan', 'group'];
