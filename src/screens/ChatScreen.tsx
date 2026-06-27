@@ -99,6 +99,70 @@ function cleanMarkdown(text: string): string {
     .trim();
 }
 
+// ========== v5: 四人消息拆分 + 情绪延迟 ==========
+
+/** 将 AI 回复按 🌸/❄️/💎/📚 标记拆分为独立消息 */
+function splitSisterMessages(text: string): string[] {
+  if (!/雨凝:|雨霏:|雨霜:|雨涵:/.test(text)) return [text];
+
+  const messages: string[] = [];
+  const parts = text.split(/(?=🌸|❄️|💎|📚)/g);
+
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed && /^(🌸|❄️|💎|📚)/.test(trimmed)) {
+      messages.push(trimmed);
+    } else if (trimmed && messages.length === 0) {
+      messages.push(trimmed);
+    } else if (trimmed && messages.length > 0) {
+      messages[messages.length - 1] += '\n' + trimmed;
+    }
+  }
+  return messages.length > 0 ? messages : [text];
+}
+
+/** 从消息中提取角色标识（用于显示谁在打字） */
+function getGirlLabel(text: string): string {
+  if (text.startsWith('🌸')) return '🌸雨凝';
+  if (text.startsWith('❄️')) return '❄️雨霏';
+  if (text.startsWith('💎')) return '💎雨霜';
+  if (text.startsWith('📚')) return '📚雨涵';
+  return '🌸雨凝';
+}
+
+/** 情绪驱动的回复延迟（ms）——模拟真人打字速度 */
+function humanDelay(intensity: number, stateId: string): number {
+  let baseDelay: number, perCharDelay: number;
+  if (stateId === 'horny' || stateId === 'needy') {
+    baseDelay = 400 + Math.random() * 800;
+    perCharDelay = 1.5;
+  } else if (stateId === 'yandere') {
+    baseDelay = 600 + Math.random() * 1000;
+    perCharDelay = 2;
+  } else if (stateId === 'sleepy') {
+    baseDelay = 1500 + Math.random() * 2500;
+    perCharDelay = 5;
+  } else if (stateId === 'afterglow') {
+    baseDelay = 1000 + Math.random() * 2000;
+    perCharDelay = 4;
+  } else {
+    baseDelay = 700 + Math.random() * 1500;
+    perCharDelay = 2.5;
+  }
+  return baseDelay + Math.min(200 * perCharDelay, 3000);
+}
+
+/** 姐妹之间的发送间隔（ms）——模拟抢手机/轮流打字 */
+function burstGap(stateId: string): number {
+  if (stateId === 'horny' || stateId === 'needy') {
+    return 600 + Math.random() * 1200;
+  }
+  if (stateId === 'afterglow') {
+    return 2000 + Math.random() * 3000;
+  }
+  return 1500 + Math.random() * 3000;
+}
+
 // ========== 主组件 ==========
 
 export default function ChatScreen() {
@@ -250,28 +314,51 @@ export default function ChatScreen() {
 
       const cleaned = cleanMarkdown(aiReply);
 
-      // 11. 添加 AI 回复
-      const aiMsg = {
-        id: `a-${Date.now()}`,
-        text: cleaned,
-        isUser: false,
-        time: formatTime(),
-      };
-      setMessages(prev => [...prev, aiMsg]);
+      // 11. 拆分四人消息
+      const sisterMsgs = splitSisterMessages(cleaned);
+      const stateAfter = emotions.getStateInfo();
 
-      // 12. 更新状态
-      emotions.compute(text, cleaned);
+      // 12. 情绪驱动首条延迟
+      const firstDelay = humanDelay(stateAfter.intensity, stateAfter.id);
+      await new Promise(r => setTimeout(r, firstDelay));
 
-      // 13. 保存历史
+      // 13. 逐条发送（模拟姐妹们抢手机轮流说话）
+      let fullAssistant = '';
+      for (let i = 0; i < sisterMsgs.length; i++) {
+        const sisMsg = sisterMsgs[i];
+        const girlLabel = getGirlLabel(sisMsg);
+        setStatusText(`${girlLabel}在输入...`);
+
+        // 姐妹间的发送间隔
+        if (i > 0) {
+          const gap = burstGap(stateAfter.id);
+          await new Promise(r => setTimeout(r, gap));
+        }
+
+        const aiMsg = {
+          id: `a-${Date.now()}-${i}`,
+          text: sisMsg,
+          isUser: false as const,
+          time: formatTime(),
+        };
+        setMessages(prev => [...prev, aiMsg]);
+        fullAssistant += (fullAssistant ? '\n' : '') + sisMsg;
+        setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 50);
+      }
+
+      // 14. 更新状态
+      emotions.compute(text, fullAssistant || cleaned);
+
+      // 15. 保存历史
       const newTurn: HistoryTurn = {
         user: text,
-        assistant: cleaned,
+        assistant: fullAssistant || cleaned,
         time: new Date().toISOString(),
       };
       historyRef.current.push(newTurn);
       await saveChatHistory(historyRef.current);
 
-      // 14. 更新显示状态
+      // 16. 更新显示状态
       const newState = emotions.getStateInfo();
       setStatusText(`🌸 ${newState.label}${newState.emoji}`);
 
@@ -332,7 +419,7 @@ export default function ChatScreen() {
       {loading && (
         <View style={styles.loadingBar}>
           <ActivityIndicator size="small" color="#FF6B9D" />
-          <Text style={styles.loadingText}>她们在输入...</Text>
+          <Text style={styles.loadingText} numberOfLines={1}>{statusText || '她们在输入...'}</Text>
         </View>
       )}
 
