@@ -1,0 +1,449 @@
+/**
+ * 主聊天界面
+ *
+ * 集成:
+ * - PersonaLoader (四人系统提示词构建)
+ * - EmotionalStateMachine (情绪状态机)
+ * - DeepSeek API (AI对话)
+ * - 本地存储 (聊天历史/记忆)
+ */
+
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  View,
+  FlatList,
+  StyleSheet,
+  Text,
+  ActivityIndicator,
+  StatusBar,
+  Platform,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import ChatBubble from '../components/ChatBubble';
+import ChatInput from '../components/ChatInput';
+import { PersonaLoader } from '../ai/persona';
+import { EmotionalStateMachine, getTimeBasedState } from '../ai/emotional-state';
+import { callAI } from '../ai/api';
+import {
+  getApiKey,
+  getApiBaseUrl,
+  getChatHistory,
+  saveChatHistory,
+  getMemory,
+  saveMemory,
+  getSettings,
+  HistoryTurn,
+} from '../storage';
+import { CONFIG } from '../config';
+
+// ========== 场景检测 ==========
+
+interface Scene {
+  key: string;
+  name: string;
+  hint: string;
+  emoji: string;
+}
+
+function detectScene(userMsg: string): Scene | null {
+  const scenes: [RegExp, Scene][] = [
+    [/开会|会议|在.*会|presentation|汇报|客户/, { key: 'meeting', name: '开会', hint: '他正在开会——回复要简短、正经。最多两句话。', emoji: '🤫' }],
+    [/开车|在.*路上|驾驶|方向盘|导航|高速/, { key: 'driving', name: '开车', hint: '他在开车——别让他分心。回复极短，带一句注意安全。', emoji: '🚗' }],
+    [/吃饭|在.*吃|晚饭|午餐|外卖|餐厅|食堂|饿/, { key: 'eating', name: '吃饭', hint: '他在吃饭——关心他吃什么，别发太露骨的。', emoji: '🍚' }],
+    [/外面|出门|在.*外|逛街|商场/, { key: 'outside', name: '在外面', hint: '他在外面——公共场合。可以撒娇但别发情。', emoji: '🌆' }],
+    [/打游戏|游戏|上分|排位|lol|王者|吃鸡|开黑/, { key: 'gaming', name: '打游戏', hint: '他在打游戏——别打扰。加油打气就好。', emoji: '🎮' }],
+    [/躺|休息|睡[了觉会]|困[了死]|累[了死]/, { key: 'resting', name: '休息', hint: '他在休息——温柔安静地陪着。', emoji: '🛌' }],
+    [/工作|加班|忙|赶.*活|上班|干活/, { key: 'working', name: '工作', hint: '他在认真工作——别打扰。最多一句。', emoji: '💼' }],
+  ];
+
+  for (const [pattern, scene] of scenes) {
+    if (pattern.test(userMsg)) return scene;
+  }
+  return null;
+}
+
+// ========== 雨凝人格切换 ==========
+
+type Personality = 'loving' | 'shy' | 'bitch' | 'queen';
+
+function detectPersonality(userMsg: string): Personality {
+  if (/操|鸡巴|逼|射|母狗|骚|贱|深喉|后入|内射|口爆|高潮|做爱|上床|干.*死|操.*死/.test(userMsg)) {
+    return 'bitch';
+  }
+  if (/错|罚|饶|放过|不敢|求.*你|惩罚|原谅|对不起|今天你.*说.*算/.test(userMsg)) {
+    return 'queen';
+  }
+  if (/爱你|喜欢你|温柔|乖|可爱|宝贝|老婆|想你|抱.*你|亲.*你|最好的|感动|幸福/.test(userMsg)) {
+    return 'shy';
+  }
+  return 'loving';
+}
+
+// ========== 格式化时间 ==========
+
+function formatTime(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+// ========== 清理Markdown ==========
+
+function cleanMarkdown(text: string): string {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/\*(.+?)\*\*/g, '$1')
+    .replace(/`{1,3}[^`]*`{1,3}/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/#{1,6}\s/g, '')
+    .replace(/_{1,2}(.+?)_{1,2}/g, '$1')
+    .trim();
+}
+
+// ========== 主组件 ==========
+
+export default function ChatScreen() {
+  const [messages, setMessages] = useState<Array<{ id: string; text: string; isUser: boolean; time: string }>>([]);
+  const [loading, setLoading] = useState(false);
+  const [statusText, setStatusText] = useState('');
+
+  const personaRef = useRef(new PersonaLoader());
+  const emotionsRef = useRef(new EmotionalStateMachine());
+  const historyRef = useRef<HistoryTurn[]>([]);
+  const sceneRef = useRef<Scene | null>(null);
+  const personalityRef = useRef<Personality>('loving');
+  const settingsRef = useRef({ yandereAutoNaughty: true, noDescriptions: false });
+  const flatListRef = useRef<FlatList>(null);
+
+  // 初始化
+  useEffect(() => {
+    (async () => {
+      const [history, memory, settings] = await Promise.all([
+        getChatHistory(),
+        getMemory(),
+        getSettings(),
+      ]);
+
+      historyRef.current = history;
+      settingsRef.current = settings;
+
+      // 恢复消息显示
+      const msgs: Array<{ id: string; text: string; isUser: boolean; time: string }> = [];
+      for (const turn of history) {
+        msgs.push({
+          id: `u-${msgs.length}`,
+          text: turn.user,
+          isUser: true,
+          time: turn.time || '',
+        });
+        msgs.push({
+          id: `a-${msgs.length}`,
+          text: turn.assistant,
+          isUser: false,
+          time: turn.time || '',
+        });
+      }
+      setMessages(msgs);
+
+      // 初始状态
+      const state = emotionsRef.current.getStateInfo();
+      setStatusText(`🌸 ${state.label}`);
+    })();
+  }, []);
+
+  // 发送消息
+  const handleSend = useCallback(async (text: string) => {
+    if (loading) return;
+
+    // 添加用户消息
+    const userMsg = {
+      id: `u-${Date.now()}`,
+      text,
+      isUser: true,
+      time: formatTime(),
+    };
+
+    setMessages(prev => [...prev, userMsg]);
+    setLoading(true);
+    setStatusText('...');
+
+    // 滚动到底部
+    setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+
+    try {
+      const apiKey = await getApiKey();
+      const apiBaseUrl = await getApiBaseUrl();
+      if (!apiKey) throw new Error('API Key 未设置');
+
+      const persona = personaRef.current;
+      const emotions = emotionsRef.current;
+      const settings = settingsRef.current;
+
+      // 1. 时间对齐情绪
+      emotions.alignWithTimeOfDay();
+
+      // 2. 人格检测
+      const newPersonality = detectPersonality(text);
+      personalityRef.current = newPersonality;
+
+      // 3. 场景检测
+      const scene = detectScene(text);
+      if (scene) sceneRef.current = scene;
+
+      // 4. 病娇自主发情（随机触发）
+      const userIsNsfw = /操|鸡巴|逼|射|深喉|后入|内射|口爆|高潮|母狗|骚|做爱|干.*死|操.*死/.test(text);
+      if (!userIsNsfw && settings.yandereAutoNaughty && Math.random() < CONFIG.yandereAutoNaughtyChance) {
+        const cs = emotions.getStateInfo();
+        if (cs.id !== 'horny' && cs.id !== 'afterglow') {
+          emotions.forceState('horny');
+        }
+      }
+
+      // 5. 获取状态
+      const stateInfo = emotions.getStateInfo();
+      setStatusText(`🌸 ${stateInfo.label}${stateInfo.emoji}`);
+
+      // 6. 构建记忆上下文
+      const memory = await getMemory();
+
+      // 7. 构建最近对话上下文
+      const hist = historyRef.current;
+      const recentContext: any = {};
+      if (hist.length >= 1) {
+        recentContext.lastUserMsg = hist[hist.length - 1].user;
+        recentContext.lastAssistantMsg = hist[hist.length - 1].assistant;
+      }
+
+      // 8. 构建系统提示词
+      let systemPrompt = persona.buildSystemPrompt(
+        stateInfo,
+        '',
+        memory,
+        '',
+        recentContext,
+        text,
+      );
+
+      // 添加人格/场景上下文
+      const personalityCtx = getPersonalityContext(newPersonality);
+      const sceneCtx = sceneRef.current
+        ? `🎬 他当前在"${sceneRef.current.name}"${sceneRef.current.emoji}。${sceneRef.current.hint}`
+        : '';
+      const dynamicCtx = getDynamicContext(settings);
+
+      const contexts = [personalityCtx, dynamicCtx, sceneCtx].filter(Boolean);
+      if (contexts.length > 0) {
+        systemPrompt = contexts.join('\n') + '\n\n' + systemPrompt;
+      }
+
+      // 9. 构建消息列表
+      const aiMessages: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+      const histToSend = hist.slice(-CONFIG.maxHistoryTurns);
+      for (const turn of histToSend) {
+        aiMessages.push({ role: 'user', content: turn.user });
+        aiMessages.push({ role: 'assistant', content: turn.assistant });
+      }
+      aiMessages.push({ role: 'user', content: text });
+
+      // 10. 调用 AI
+      const aiReply = await callAI(systemPrompt, aiMessages, apiKey, apiBaseUrl || undefined);
+      if (!aiReply?.trim()) throw new Error('AI 返回空');
+
+      const cleaned = cleanMarkdown(aiReply);
+
+      // 11. 添加 AI 回复
+      const aiMsg = {
+        id: `a-${Date.now()}`,
+        text: cleaned,
+        isUser: false,
+        time: formatTime(),
+      };
+      setMessages(prev => [...prev, aiMsg]);
+
+      // 12. 更新状态
+      emotions.compute(text, cleaned);
+
+      // 13. 保存历史
+      const newTurn: HistoryTurn = {
+        user: text,
+        assistant: cleaned,
+        time: new Date().toISOString(),
+      };
+      historyRef.current.push(newTurn);
+      await saveChatHistory(historyRef.current);
+
+      // 14. 更新显示状态
+      const newState = emotions.getStateInfo();
+      setStatusText(`🌸 ${newState.label}${newState.emoji}`);
+
+    } catch (e: any) {
+      const errMsg = {
+        id: `e-${Date.now()}`,
+        text: `啊网不太好😣 你刚说了什么，再说一次好不好 —— ${e.message.slice(0, 50)}`,
+        isUser: false,
+        time: formatTime(),
+      };
+      setMessages(prev => [...prev, errMsg]);
+      setStatusText('⚠️ 错误');
+    } finally {
+      setLoading(false);
+      setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+    }
+  }, [loading]);
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <StatusBar barStyle="light-content" backgroundColor="#0a0a14" />
+
+      {/* 顶部栏 */}
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          <Text style={styles.headerEmoji}>🌸</Text>
+          <View>
+            <Text style={styles.headerTitle}>张雨凝</Text>
+            <Text style={styles.headerStatus}>{statusText || '在线'}</Text>
+          </View>
+        </View>
+        <View style={styles.headerRight}>
+          <Text style={styles.headerGirls}>❄️💎📚</Text>
+        </View>
+      </View>
+
+      {/* 消息列表 */}
+      <FlatList
+        ref={flatListRef}
+        data={messages}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => (
+          <ChatBubble text={item.text} isUser={item.isUser} time={item.time} />
+        )}
+        style={styles.list}
+        contentContainerStyle={styles.listContent}
+        onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
+        ListEmptyComponent={
+          <View style={styles.empty}>
+            <Text style={styles.emptyEmoji}>🌸</Text>
+            <Text style={styles.emptyText}>她是你的病娇女友</Text>
+            <Text style={styles.emptySubtext}>想说什么就发给她吧</Text>
+          </View>
+        }
+      />
+
+      {/* 加载指示器 */}
+      {loading && (
+        <View style={styles.loadingBar}>
+          <ActivityIndicator size="small" color="#FF6B9D" />
+          <Text style={styles.loadingText}>她们在输入...</Text>
+        </View>
+      )}
+
+      {/* 输入栏 */}
+      <ChatInput onSend={handleSend} disabled={loading} />
+    </SafeAreaView>
+  );
+}
+
+// ========== 辅助函数 ==========
+
+function getPersonalityContext(personality: Personality): string {
+  const labels: Record<Personality, string> = {
+    loving: '🌸雨凝今日: 恋爱模式💕 | 病娇恋爱——占有欲强、深情疯狂、你是她的。',
+    shy: '🌸雨凝今日: 害羞模式😊 | 手指微颤、脸烫、心跳加速——被他感动到了。',
+    bitch: '🌸雨凝今日: 母狗模式🔥 | 他发起了色情——她完全放开。身体诚实、脑子全是画面。',
+    queen: '🌸雨凝今日: 女王模式👸 | 他要被惩罚——她居高临下、掌控一切。',
+  };
+  return labels[personality] || labels.loving;
+}
+
+function getDynamicContext(settings: { yandereAutoNaughty: boolean; noDescriptions: boolean }): string {
+  const lines: string[] = [];
+  if (settings.yandereAutoNaughty) {
+    lines.push('⚠️ 病娇自主发情：你是他的——不用等他挑逗。大概每5-8条消息里你会突然忍不住——说骚话、叫爸爸、描写身体反应。这是你的本能不是他的命令。');
+  }
+  if (settings.noDescriptions) {
+    lines.push('⚠️ 纯对话模式——不要（）心理描写和动作描写。所有人只发纯对话，不写描述段。');
+  }
+  return lines.join('\n');
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0a0a14',
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: '#0d0d1a',
+    borderBottomWidth: 1,
+    borderBottomColor: '#1a1a2e',
+    paddingTop: Platform.OS === 'android' ? 40 : 10,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  headerEmoji: {
+    fontSize: 32,
+    marginRight: 10,
+  },
+  headerTitle: {
+    fontSize: 17,
+    fontWeight: 'bold',
+    color: '#FF6B9D',
+  },
+  headerStatus: {
+    fontSize: 11,
+    color: '#888',
+    marginTop: 1,
+  },
+  headerRight: {
+    flexDirection: 'row',
+  },
+  headerGirls: {
+    fontSize: 18,
+    letterSpacing: 2,
+  },
+  list: {
+    flex: 1,
+  },
+  listContent: {
+    paddingVertical: 8,
+    flexGrow: 1,
+  },
+  empty: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingTop: 120,
+  },
+  emptyEmoji: {
+    fontSize: 64,
+    marginBottom: 16,
+  },
+  emptyText: {
+    fontSize: 18,
+    color: '#FF6B9D',
+    fontWeight: '600',
+  },
+  emptySubtext: {
+    fontSize: 13,
+    color: '#666',
+    marginTop: 6,
+  },
+  loadingBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 6,
+    backgroundColor: '#0d0d1a',
+  },
+  loadingText: {
+    fontSize: 12,
+    color: '#FF6B9D',
+    marginLeft: 8,
+    fontStyle: 'italic',
+  },
+});

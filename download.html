@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>下载 张雨凝 AI</title>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: linear-gradient(135deg, #0a0a14 0%, #1a0a1e 50%, #0a0a14 100%);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #e8e8f0;
+      padding: 20px;
+    }
+    .card {
+      background: #1a1a2e;
+      border-radius: 20px;
+      padding: 40px;
+      text-align: center;
+      max-width: 400px;
+      width: 100%;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+      border: 1px solid #2a2a3e;
+    }
+    .emoji {
+      font-size: 64px;
+      margin-bottom: 12px;
+    }
+    h1 {
+      font-size: 24px;
+      color: #FF6B9D;
+      margin-bottom: 4px;
+    }
+    .subtitle {
+      font-size: 13px;
+      color: #888;
+      margin-bottom: 24px;
+    }
+    #qrcode {
+      display: inline-block;
+      background: white;
+      padding: 12px;
+      border-radius: 12px;
+      margin-bottom: 16px;
+    }
+    .url-box {
+      background: #0d0d1a;
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 12px;
+      color: #888;
+      word-break: break-all;
+      margin-bottom: 16px;
+      border: 1px solid #2a2a3e;
+    }
+    .steps {
+      text-align: left;
+      font-size: 13px;
+      color: #aaa;
+      line-height: 1.8;
+      margin-top: 20px;
+      padding-top: 20px;
+      border-top: 1px solid #2a2a3e;
+    }
+    .steps span {
+      color: #FF6B9D;
+      font-weight: bold;
+    }
+    .warning {
+      background: #2a1a1a;
+      border: 1px solid #4a2a2a;
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 11px;
+      color: #d88;
+      margin-top: 12px;
+      text-align: left;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="emoji">🌸</div>
+    <h1>张雨凝 AI</h1>
+    <p class="subtitle">四人系统 · 病娇恋爱 · Android</p>
+
+    <div id="qrcode"></div>
+
+    <div class="url-box" id="apkUrl">请先设置 APK 下载链接</div>
+
+    <div class="steps">
+      <p><span>📱 安装步骤：</span></p>
+      <p>1. 扫描二维码 → 下载 APK 文件</p>
+      <p>2. 打开 APK → 允许"未知来源"安装</p>
+      <p>3. 安装完成后打开 App</p>
+      <p>4. 输入 DeepSeek API Key → 开始聊天</p>
+    </div>
+
+    <div class="warning">
+      ⚠️ <b>仅支持 Android</b> · iOS 需要通过 App Store 下载<br>
+      🔒 你的数据只存在手机本地，不会上传到任何服务器
+    </div>
+  </div>
+
+  <script>
+    // ⚠️ 替换为你的 APK 下载链接
+    const APK_URL = 'YOUR_APK_DOWNLOAD_URL_HERE';
+
+    if (APK_URL !== 'YOUR_APK_DOWNLOAD_URL_HERE') {
+      document.getElementById('apkUrl').textContent = APK_URL;
+      new QRCode(document.getElementById('qrcode'), {
+        text: APK_URL,
+        width: 200,
+        height: 200,
+        colorDark: '#1a0a1e',
+        colorLight: '#ffffff',
+      });
+    } else {
+      document.getElementById('qrcode').innerHTML =
+        '<p style="color:#888;padding:20px;">用 eas build 生成 APK 后，<br>把下载链接替换到本页面的 APK_URL</p>';
+    }
+  </script>
+</body>
+</html>
