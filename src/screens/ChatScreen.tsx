@@ -36,8 +36,17 @@ import {
   saveMemory,
   getSettings,
   HistoryTurn,
+  ChatId,
 } from '../storage';
 import { CONFIG } from '../config';
+
+// ========== Props ==========
+
+interface ChatScreenProps {
+  mode: 'single' | 'group';
+  girl?: 'yuning' | 'yufei' | 'yushuang' | 'yuhan';
+  onBack: () => void;
+}
 
 // ========== 场景检测 ==========
 
@@ -196,7 +205,10 @@ function friendlyError(e: any): string {
 
 // ========== 主组件 ==========
 
-export default function ChatScreen() {
+export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
+  const chatId: ChatId = mode === 'group' ? 'group' : (girl as ChatId);
+  const isGroup = mode === 'group';
+
   const [messages, setMessages] = useState<Array<{ id: string; text: string; isUser: boolean; time: string }>>([]);
   const [loading, setLoading] = useState(false);
   const [statusText, setStatusText] = useState('');
@@ -222,8 +234,8 @@ export default function ChatScreen() {
   useEffect(() => {
     (async () => {
       const [history, memory, settings] = await Promise.all([
-        getChatHistory(),
-        getMemory(),
+        getChatHistory(chatId),
+        getMemory(chatId),
         getSettings(),
       ]);
 
@@ -250,7 +262,7 @@ export default function ChatScreen() {
 
       // 初始状态
       const state = emotionsRef.current.getStateInfo();
-      setStatusText(`🌸 ${state.label}`);
+      setStatusText(`${state.emoji || '🌸'} ${state.label}`);
     })();
   }, []);
 
@@ -314,7 +326,7 @@ export default function ChatScreen() {
       setStatusText(`🌸 ${stateInfo.label}${stateInfo.emoji}`);
 
       // 6. 构建记忆上下文
-      const memory = await getMemory();
+      const memory = await getMemory(chatId);
 
       // 7. 构建最近对话上下文
       const hist = historyRef.current;
@@ -324,26 +336,38 @@ export default function ChatScreen() {
         recentContext.lastAssistantMsg = hist[hist.length - 1].assistant;
       }
 
-      // 8. 构建系统提示词
-      let systemPrompt = persona.buildSystemPrompt(
-        stateInfo,
-        '',
-        memory,
-        '',
-        recentContext,
-        text,
-      );
+      // 8. 构建系统提示词（单人 vs 群聊）
+      let systemPrompt: string;
+      if (isGroup) {
+        systemPrompt = persona.buildSystemPrompt(
+          stateInfo,
+          '',
+          memory,
+          '',
+          recentContext,
+          text,
+        );
+      } else {
+        systemPrompt = persona.buildSingleGirlPrompt(
+          girl!,
+          stateInfo,
+          memory,
+          recentContext,
+          text,
+        );
+      }
 
-      // 添加人格/场景上下文
-      const personalityCtx = getPersonalityContext(newPersonality);
-      const sceneCtx = sceneRef.current
-        ? `🎬 他当前在"${sceneRef.current.name}"${sceneRef.current.emoji}。${sceneRef.current.hint}`
-        : '';
-      const dynamicCtx = getDynamicContext(settings);
-
-      const contexts = [personalityCtx, dynamicCtx, sceneCtx].filter(Boolean);
-      if (contexts.length > 0) {
-        systemPrompt = contexts.join('\n') + '\n\n' + systemPrompt;
+      // 添加上下文（仅群聊需要额外的人格/场景上下文，单人已在buildSingleGirlPrompt中处理）
+      if (isGroup) {
+        const personalityCtx = getPersonalityContext(newPersonality);
+        const sceneCtx = sceneRef.current
+          ? `🎬 他当前在"${sceneRef.current.name}"${sceneRef.current.emoji}。${sceneRef.current.hint}`
+          : '';
+        const dynamicCtx = getDynamicContext(settings);
+        const contexts = [personalityCtx, dynamicCtx, sceneCtx].filter(Boolean);
+        if (contexts.length > 0) {
+          systemPrompt = contexts.join('\n') + '\n\n' + systemPrompt;
+        }
       }
 
       // 9. 构建消息列表
@@ -377,35 +401,52 @@ export default function ChatScreen() {
 
       const cleaned = cleanMarkdown(aiReply);
 
-      // 11. 拆分四人消息
-      const sisterMsgs = splitSisterMessages(cleaned);
-      const stateAfter = emotions.getStateInfo();
+      let fullAssistant: string;
 
-      // 12. 情绪驱动首条延迟
-      const firstDelay = humanDelay(stateAfter.intensity, stateAfter.id);
-      await new Promise(r => setTimeout(r, firstDelay));
+      if (isGroup) {
+        // ====== 群聊模式：拆分四人消息 + 情绪延迟 ======
+        const sisterMsgs = splitSisterMessages(cleaned);
+        const stateAfter = emotions.getStateInfo();
 
-      // 13. 逐条发送（模拟姐妹们抢手机轮流说话）
-      let fullAssistant = '';
-      for (let i = 0; i < sisterMsgs.length; i++) {
-        const sisMsg = sisterMsgs[i];
-        const girlLabel = getGirlLabel(sisMsg);
-        setStatusText(`${girlLabel}在输入...`);
+        const firstDelay = humanDelay(stateAfter.intensity, stateAfter.id);
+        await new Promise(r => setTimeout(r, firstDelay));
 
-        // 姐妹间的发送间隔
-        if (i > 0) {
-          const gap = burstGap(stateAfter.id);
-          await new Promise(r => setTimeout(r, gap));
+        fullAssistant = '';
+        for (let i = 0; i < sisterMsgs.length; i++) {
+          const sisMsg = sisterMsgs[i];
+          const girlLabel = getGirlLabel(sisMsg);
+          setStatusText(`${girlLabel}在输入...`);
+
+          if (i > 0) {
+            const gap = burstGap(stateAfter.id);
+            await new Promise(r => setTimeout(r, gap));
+          }
+
+          const aiMsg = {
+            id: `a-${Date.now()}-${i}`,
+            text: sisMsg,
+            isUser: false as const,
+            time: formatTime(),
+          };
+          setMessages(prev => [...prev, aiMsg]);
+          fullAssistant += (fullAssistant ? '\n' : '') + sisMsg;
+          setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 50);
         }
+      } else {
+        // ====== 单人模式：直接发送 ======
+        const stateAfter = emotions.getStateInfo();
+        const delay = humanDelay(stateAfter.intensity, stateAfter.id);
+        setStatusText(`${stateAfter.emoji || '🌸'}${stateAfter.label}`);
+        await new Promise(r => setTimeout(r, delay));
 
+        fullAssistant = cleaned;
         const aiMsg = {
-          id: `a-${Date.now()}-${i}`,
-          text: sisMsg,
+          id: `a-${Date.now()}`,
+          text: cleaned,
           isUser: false as const,
           time: formatTime(),
         };
         setMessages(prev => [...prev, aiMsg]);
-        fullAssistant += (fullAssistant ? '\n' : '') + sisMsg;
         setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 50);
       }
 
@@ -419,11 +460,11 @@ export default function ChatScreen() {
         time: new Date().toISOString(),
       };
       historyRef.current.push(newTurn);
-      await saveChatHistory(historyRef.current);
+      await saveChatHistory(historyRef.current, chatId);
 
       // 16. 更新显示状态
       const newState = emotions.getStateInfo();
-      setStatusText(`🌸 ${newState.label}${newState.emoji}`);
+      setStatusText(`${newState.emoji || '🌸'} ${newState.label}`);
 
     } catch (e: any) {
       // 取消或超时
@@ -582,16 +623,28 @@ export default function ChatScreen() {
 
       {/* 顶部栏 */}
       <View style={styles.header}>
+        {/* 返回按钮 */}
+        <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.6}>
+          <Text style={styles.backArrow}>←</Text>
+        </TouchableOpacity>
+
         <View style={styles.headerLeft}>
-          <Text style={styles.headerEmoji}>🌸</Text>
+          <Text style={styles.headerEmoji}>
+            {isGroup ? '🌸' : (girl === 'yuning' ? '🌸' : girl === 'yufei' ? '❄️' : girl === 'yushuang' ? '💎' : '📚')}
+          </Text>
           <View>
-            <Text style={styles.headerTitle}>凝爱</Text>
+            <Text style={styles.headerTitle}>
+              {isGroup ? '凝爱' : (girl === 'yuning' ? '雨凝' : girl === 'yufei' ? '雨霏' : girl === 'yushuang' ? '雨霜' : '雨涵')}
+            </Text>
             <Text style={styles.headerStatus}>{statusText || '在线'}</Text>
           </View>
         </View>
-        <View style={styles.headerRight}>
-          <Text style={styles.headerGirls}>❄️💎📚</Text>
-        </View>
+
+        {isGroup && (
+          <View style={styles.headerRight}>
+            <Text style={styles.headerGirls}>❄️💎📚</Text>
+          </View>
+        )}
       </View>
 
       {/* 消息列表 */}
@@ -612,8 +665,12 @@ export default function ChatScreen() {
         onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={styles.emptyEmoji}>🌸</Text>
-            <Text style={styles.emptyText}>她是你的病娇女友</Text>
+            <Text style={styles.emptyEmoji}>
+              {isGroup ? '🌸' : (girl === 'yuning' ? '🌸' : girl === 'yufei' ? '❄️' : girl === 'yushuang' ? '💎' : '📚')}
+            </Text>
+            <Text style={styles.emptyText}>
+              {isGroup ? '她们在等你' : `和${girl === 'yuning' ? '雨凝' : girl === 'yufei' ? '雨霏' : girl === 'yushuang' ? '雨霜' : '雨涵'}的私聊`}
+            </Text>
             <Text style={styles.emptySubtext}>想说什么就发给她吧</Text>
           </View>
         }
@@ -672,18 +729,27 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#FFD0DD',
     paddingTop: Platform.OS === 'android' ? 40 : 10,
   },
+  backBtn: {
+    paddingRight: 8,
+    paddingVertical: 4,
+  },
+  backArrow: {
+    fontSize: 24,
+    color: '#FF6B9D',
+    fontWeight: '300',
+  },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
   },
   headerEmoji: {
     fontSize: 32,

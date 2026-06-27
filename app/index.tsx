@@ -1,34 +1,49 @@
 /**
  * 张雨凝 AI — 入口
  *
- * 判断是否已配置 API Key:
- * - 有 → 直接进入聊天
- * - 无 → 进入设置界面
+ * 三屏导航:
+ * - 无 API Key → SetupScreen
+ * - 有 API Key → HomeScreen（聊天列表）
+ * - 点击聊天 → ChatScreen（单人/群聊）
  */
 
 import React, { useState, useEffect } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import ChatScreen from '../src/screens/ChatScreen';
 import SetupScreen from '../src/screens/SetupScreen';
+import HomeScreen from '../src/screens/HomeScreen';
 import { getApiKey } from '../src/storage';
 
+type Screen =
+  | { name: 'loading' }
+  | { name: 'setup' }
+  | { name: 'home' }
+  | { name: 'chat'; mode: 'single' | 'group'; girl?: 'yuning' | 'yufei' | 'yushuang' | 'yuhan' };
+
 export default function AppEntry() {
-  const [ready, setReady] = useState(false);
-  const [hasKey, setHasKey] = useState(false);
+  const [screen, setScreen] = useState<Screen>({ name: 'loading' });
 
   useEffect(() => {
     (async () => {
       const key = await getApiKey();
-      setHasKey(!!key);
-      setReady(true);
+      setScreen(key ? { name: 'home' } : { name: 'setup' });
     })();
   }, []);
 
   const handleSetupComplete = () => {
-    setHasKey(true);
+    setScreen({ name: 'home' });
   };
 
-  if (!ready) {
+  const handleEnterChat = (mode: 'single' | 'group', girl?: 'yuning' | 'yufei' | 'yushuang' | 'yuhan') => {
+    setScreen({ name: 'chat', mode, girl });
+  };
+
+  const handleBack = () => {
+    setScreen({ name: 'home' });
+  };
+
+  // ====== Loading ======
+  if (screen.name === 'loading') {
     return (
       <View style={styles.loading}>
         <Text style={styles.loadingEmoji}>🌸</Text>
@@ -38,11 +53,24 @@ export default function AppEntry() {
     );
   }
 
-  if (!hasKey) {
+  // ====== Setup ======
+  if (screen.name === 'setup') {
     return <SetupScreen onComplete={handleSetupComplete} />;
   }
 
-  return <ChatScreen />;
+  // ====== Chat ======
+  if (screen.name === 'chat') {
+    return (
+      <ChatScreen
+        mode={screen.mode}
+        girl={screen.girl}
+        onBack={handleBack}
+      />
+    );
+  }
+
+  // ====== Home ======
+  return <HomeScreen onEnterChat={handleEnterChat} />;
 }
 
 const styles = StyleSheet.create({
