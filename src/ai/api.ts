@@ -15,6 +15,7 @@ export async function callAI(
   messages: ChatMessage[],
   apiKey: string,
   baseUrl?: string,
+  signal?: AbortSignal,
 ): Promise<string> {
   const url = `${baseUrl || CONFIG.ai.baseUrl}/v1/messages`;
 
@@ -33,6 +34,7 @@ export async function callAI(
       'anthropic-version': '2023-06-01',
     },
     body: JSON.stringify(body),
+    signal,
   });
 
   if (!resp.ok) {

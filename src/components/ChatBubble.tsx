@@ -3,13 +3,14 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { getGirlColor, GIRL_COLORS } from '../config';
 
 interface Props {
   text: string;
   isUser: boolean;
   time: string;
+  onLongPress?: () => void;
 }
 
 /** 解析消息——检测是否包含四人前缀 */
@@ -85,12 +86,16 @@ function renderContent(text: string, isUser: boolean, girlEmoji?: string) {
   );
 }
 
-export default function ChatBubble({ text, isUser, time }: Props) {
+export default function ChatBubble({ text, isUser, time, onLongPress }: Props) {
   const { girl, content } = parseMessage(text);
   const color = girl ? getGirlColor(girl) : null;
 
   return (
-    <View style={[styles.container, isUser ? styles.userContainer : styles.aiContainer]}>
+    <Pressable
+      style={[styles.container, isUser ? styles.userContainer : styles.aiContainer]}
+      onLongPress={onLongPress}
+      delayLongPress={400}
+    >
       {/* 角色标签（仅AI消息） */}
       {!isUser && girl && (
         <Text style={[styles.girlTag, color ? { color: color.primary } : {}]}>
@@ -111,7 +116,7 @@ export default function ChatBubble({ text, isUser, time }: Props) {
       <Text style={[styles.time, isUser ? styles.userTime : styles.aiTime]}>
         {time}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 

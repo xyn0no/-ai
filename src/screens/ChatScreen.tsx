@@ -17,10 +17,13 @@ import {
   ActivityIndicator,
   StatusBar,
   Platform,
+  TouchableOpacity,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Clipboard from 'expo-clipboard';
 import ChatBubble from '../components/ChatBubble';
 import ChatInput from '../components/ChatInput';
+import MessageMenu from '../components/MessageMenu';
 import { PersonaLoader } from '../ai/persona';
 import { EmotionalStateMachine, getTimeBasedState } from '../ai/emotional-state';
 import { callAI } from '../ai/api';
@@ -163,12 +166,45 @@ function burstGap(stateId: string): number {
   return 1500 + Math.random() * 3000;
 }
 
+/** 判断是否为网络错误（用于自动重试） */
+function isNetworkError(e: any): boolean {
+  const msg = e?.message || '';
+  return /fetch|network|timeout|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ERR_NETWORK/i.test(msg);
+}
+
+/** 将技术错误转为角色化的友好提示 */
+function friendlyError(e: any): string {
+  const msg = e?.message || '';
+  if (isNetworkError(e)) {
+    const lines = [
+      '🌸雨凝: 信号不太好呢...等下再找我好不好？',
+      '❄️雨霏: 啊啊啊网断了！！等下再来！',
+      '💎雨霜: ...没连上。等下。',
+      '📚雨涵: 网络好像飘走了～稍等片刻就好',
+    ];
+    return lines[Math.floor(Math.random() * lines.length)];
+  }
+  if (/5\d\d|server|503|502|500/i.test(msg)) {
+    return '🌸雨凝: 她们那边有点忙😣 稍微等一下再找你～';
+  }
+  if (/4\d\d|unauthorized|401|403|key/i.test(msg)) {
+    return '🌸雨凝: 钥匙好像不太对🔑 帮我去设置里看看？';
+  }
+  // fallback
+  return '🌸雨凝: 啊刚才走神了😣 再说一次好不好～';
+}
+
 // ========== 主组件 ==========
 
 export default function ChatScreen() {
   const [messages, setMessages] = useState<Array<{ id: string; text: string; isUser: boolean; time: string }>>([]);
   const [loading, setLoading] = useState(false);
   const [statusText, setStatusText] = useState('');
+
+  // 长按菜单
+  const [menuVisible, setMenuVisible] = useState(false);
+  const [menuMsg, setMenuMsg] = useState<{ id: string; text: string; isUser: boolean } | null>(null);
+  const menuItemsRef = useRef<Array<{ label: string; icon: string; onPress: () => void; destructive?: boolean }>>([]);
 
   const personaRef = useRef(new PersonaLoader());
   const emotionsRef = useRef(new EmotionalStateMachine());
@@ -177,6 +213,10 @@ export default function ChatScreen() {
   const personalityRef = useRef<Personality>('loving');
   const settingsRef = useRef({ yandereAutoNaughty: true, noDescriptions: false });
   const flatListRef = useRef<FlatList>(null);
+  const loadingRef = useRef(false);       // 同步锁，防连点
+  const abortRef = useRef<AbortController | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelFlagRef = useRef(false);    // 区分用户取消 vs 超时
 
   // 初始化
   useEffect(() => {
@@ -216,7 +256,8 @@ export default function ChatScreen() {
 
   // 发送消息
   const handleSend = useCallback(async (text: string) => {
-    if (loading) return;
+    if (loadingRef.current) return;
+    loadingRef.current = true;
 
     // 添加用户消息
     const userMsg = {
@@ -229,6 +270,12 @@ export default function ChatScreen() {
     setMessages(prev => [...prev, userMsg]);
     setLoading(true);
     setStatusText('...');
+
+    // 30秒超时 + AbortController
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    timerRef.current = timeoutId;
 
     // 滚动到底部
     setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
@@ -308,8 +355,24 @@ export default function ChatScreen() {
       }
       aiMessages.push({ role: 'user', content: text });
 
-      // 10. 调用 AI
-      const aiReply = await callAI(systemPrompt, aiMessages, apiKey, apiBaseUrl || undefined);
+      // 10. 调用 AI（自动重试一次网络错误）
+      let aiReply: string | null = null;
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          if (attempt > 0) setStatusText('🔄 重试中...');
+          aiReply = await callAI(systemPrompt, aiMessages, apiKey, apiBaseUrl || undefined, controller.signal);
+          break;
+        } catch (e) {
+          console.warn(`[凝爱] AI 调用失败 (第${attempt + 1}次):`, e);
+          if (attempt === 0 && isNetworkError(e)) {
+            await new Promise(r => setTimeout(r, 1500));
+            continue;
+          }
+          throw e;
+        }
+      }
+
       if (!aiReply?.trim()) throw new Error('AI 返回空');
 
       const cleaned = cleanMarkdown(aiReply);
@@ -363,19 +426,155 @@ export default function ChatScreen() {
       setStatusText(`🌸 ${newState.label}${newState.emoji}`);
 
     } catch (e: any) {
-      const errMsg = {
-        id: `e-${Date.now()}`,
-        text: `啊网不太好😣 你刚说了什么，再说一次好不好 —— ${e.message.slice(0, 50)}`,
-        isUser: false,
-        time: formatTime(),
-      };
-      setMessages(prev => [...prev, errMsg]);
-      setStatusText('⚠️ 错误');
+      // 取消或超时
+      if (e?.name === 'AbortError' || controller.signal.aborted) {
+        if (!cancelFlagRef.current) {
+          // 超时 → 友好提示
+          setStatusText('⏰ 她们睡着了...再试一次？');
+        }
+        // 用户主动取消 → 静默
+      } else {
+        const errMsg = {
+          id: `e-${Date.now()}`,
+          text: friendlyError(e),
+          isUser: false as const,
+          time: formatTime(),
+        };
+        setMessages(prev => [...prev, errMsg]);
+        setStatusText('⚠️ 错误');
+      }
     } finally {
+      clearTimeout(timerRef.current!);
+      timerRef.current = null;
+      abortRef.current = null;
+      cancelFlagRef.current = false;
+      loadingRef.current = false;
       setLoading(false);
       setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
     }
+  }, []);
+
+  // ========== 取消发送 ==========
+
+  const handleCancel = useCallback(() => {
+    cancelFlagRef.current = true;
+    abortRef.current?.abort();
+  }, []);
+
+  // ========== 长按消息 ==========
+
+  const handleLongPress = useCallback((msg: { id: string; text: string; isUser: boolean }) => {
+    if (loading) return;
+    setMenuMsg(msg);
+
+    const items: Array<{ label: string; icon: string; onPress: () => void; destructive?: boolean }> = [];
+
+    // 复制
+    items.push({
+      label: '复制',
+      icon: '📋',
+      onPress: () => {
+        Clipboard.setStringAsync(msg.text);
+        setStatusText('已复制 ✓');
+        setTimeout(() => {
+          const state = emotionsRef.current.getStateInfo();
+          setStatusText(`🌸 ${state.label}${state.emoji}`);
+        }, 1500);
+      },
+    });
+
+    // 重试（仅AI消息）
+    if (!msg.isUser) {
+      items.push({
+        label: '重新生成',
+        icon: '🔄',
+        onPress: () => handleRetry(msg),
+      });
+    }
+
+    // 删除
+    items.push({
+      label: '删除',
+      icon: '🗑️',
+      onPress: () => handleDelete(msg),
+      destructive: true,
+    });
+
+    menuItemsRef.current = items;
+    setMenuVisible(true);
   }, [loading]);
+
+  const handleRetry = useCallback(async (aiMsg: { id: string; text: string; isUser: boolean }) => {
+    // 找到这条AI消息前面最近的用户消息
+    let userMsgIndex = -1;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].id === aiMsg.id) {
+        // 从这条AI消息往前找用户消息
+        for (let j = i - 1; j >= 0; j--) {
+          if (messages[j].isUser) {
+            userMsgIndex = j;
+            break;
+          }
+        }
+        break;
+      }
+    }
+
+    if (userMsgIndex < 0) return;
+
+    const userText = messages[userMsgIndex].text;
+
+    // 删除从该用户消息起的所有消息
+    const newMessages = messages.slice(0, userMsgIndex);
+    setMessages(newMessages);
+
+    // 同步删除 historyRef
+    const turnsToKeep = Math.floor(userMsgIndex / 2); // 每轮=2条(user+assistant拼接)
+    historyRef.current = historyRef.current.slice(0, turnsToKeep);
+    await saveChatHistory(historyRef.current);
+
+    // 延迟触发重发（让状态先更新）
+    setTimeout(() => {
+      handleSend(userText);
+    }, 200);
+  }, [messages, handleSend]);
+
+  const handleDelete = useCallback(async (msg: { id: string; text: string; isUser: boolean }) => {
+    const idx = messages.findIndex(m => m.id === msg.id);
+    if (idx < 0) return;
+
+    let newMessages: typeof messages;
+    let deletedTurns = 0;
+
+    if (msg.isUser) {
+      // 删除用户消息 → 连带删除后面所有AI消息（直到下一条用户消息）
+      let endIdx = idx + 1;
+      while (endIdx < messages.length && !messages[endIdx].isUser) {
+        endIdx++;
+      }
+      newMessages = [...messages.slice(0, idx), ...messages.slice(endIdx)];
+      deletedTurns = 1; // 一轮
+    } else {
+      // 删除单条AI消息
+      newMessages = [...messages.slice(0, idx), ...messages.slice(idx + 1)];
+      // 如果它后面没有用户消息，说明是最后一轮的部分，算0.5轮
+      const hasUserAfter = messages.slice(idx + 1).some(m => m.isUser);
+      if (!hasUserAfter) deletedTurns = 0.5;
+    }
+
+    setMessages(newMessages);
+
+    // 计算新的history长度
+    const userMsgCount = newMessages.filter(m => m.isUser).length;
+    historyRef.current = historyRef.current.slice(0, userMsgCount);
+    await saveChatHistory(historyRef.current);
+
+    setStatusText('已删除 ✓');
+    setTimeout(() => {
+      const state = emotionsRef.current.getStateInfo();
+      setStatusText(`🌸 ${state.label}${state.emoji}`);
+    }, 1500);
+  }, [messages]);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -401,7 +600,12 @@ export default function ChatScreen() {
         data={messages}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
-          <ChatBubble text={item.text} isUser={item.isUser} time={item.time} />
+          <ChatBubble
+            text={item.text}
+            isUser={item.isUser}
+            time={item.time}
+            onLongPress={() => handleLongPress(item)}
+          />
         )}
         style={styles.list}
         contentContainerStyle={styles.listContent}
@@ -415,16 +619,25 @@ export default function ChatScreen() {
         }
       />
 
-      {/* 加载指示器 */}
+      {/* 加载指示器（点击取消） */}
       {loading && (
-        <View style={styles.loadingBar}>
+        <TouchableOpacity style={styles.loadingBar} onPress={handleCancel} activeOpacity={0.7}>
           <ActivityIndicator size="small" color="#FF6B9D" />
           <Text style={styles.loadingText} numberOfLines={1}>{statusText || '她们在输入...'}</Text>
-        </View>
+          <Text style={styles.loadingHint}>（点击取消）</Text>
+        </TouchableOpacity>
       )}
 
       {/* 输入栏 */}
       <ChatInput onSend={handleSend} disabled={loading} />
+
+      {/* 长按菜单 */}
+      <MessageMenu
+        visible={menuVisible}
+        onClose={() => setMenuVisible(false)}
+        items={menuItemsRef.current}
+        messagePreview={menuMsg?.text || ''}
+      />
     </SafeAreaView>
   );
 }
@@ -533,5 +746,10 @@ const styles = StyleSheet.create({
     color: '#FF4088',
     marginLeft: 8,
     fontStyle: 'italic',
+  },
+  loadingHint: {
+    fontSize: 10,
+    color: '#CCC',
+    marginLeft: 8,
   },
 });
