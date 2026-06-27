@@ -1,16 +1,26 @@
 {
   "expo": {
-    "name": "张雨凝AI",
+    "name": "凝爱",
     "slug": "yuning-ai",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "scheme": "yuning-ai",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#1a0a1e"
+    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.yuning.ai"
     },
     "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#1a0a1e"
+      },
       "package": "com.yuning.ai",
       "allowBackup": true
     },
