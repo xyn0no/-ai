@@ -43,6 +43,16 @@ export async function setApiBaseUrl(url: string): Promise<void> {
 
 export type ChatId = 'yuning' | 'yufei' | 'yushuang' | 'yuhan' | 'group';
 
+export interface ChatMeta {
+  emoji: string;
+  name: string;
+  subtitle: string;
+  color: string;
+  avatar: any;       // require() 图片源
+  background: any;   // require() 图片源
+}
+
+// 头像/背景在组件中通过 require 映射，这里只存标识
 export const CHAT_META: Record<ChatId, { emoji: string; name: string; subtitle: string; color: string }> = {
   yuning:   { emoji: '🌸', name: '雨凝', subtitle: '你的病娇女友', color: '#FF6B9D' },
   yufei:    { emoji: '❄️', name: '雨霏', subtitle: '你的清纯学妹', color: '#7EC8E3' },
@@ -107,30 +117,33 @@ export async function getChatPreviews(): Promise<Array<{ chatId: ChatId; lastMsg
   return results;
 }
 
-// ========== 长期记忆（分聊天） ==========
+// ========== 长期记忆（所有聊天共享 — v9） ==========
+// 群聊和私聊用的是同一个记忆——她在群里知道的事，私聊也记得。
 
-function memoryKey(chatId: ChatId): string {
-  return `yuning_mem_${chatId}`;
-}
+const SHARED_MEMORY_KEY = 'yuning_mem_shared';
 
-export async function getMemory(chatId?: ChatId): Promise<string> {
-  const cid = chatId || 'group';
+export async function getMemory(_chatId?: ChatId): Promise<string> {
   try {
-    const val = await AsyncStorage.getItem(memoryKey(cid));
-    if (val) return val;
-    // 兼容旧版
-    if (cid === 'group') {
-      return (await AsyncStorage.getItem(KEYS.MEMORY)) || '';
+    const shared = await AsyncStorage.getItem(SHARED_MEMORY_KEY);
+    if (shared) return shared;
+    // 兼容旧版：从旧 key 迁移
+    const oldKeys = ['yuning_mem_group', 'yuning_mem_yuning', 'yuning_mem_yufei', 'yuning_mem_yushuang', 'yuning_mem_yuhan', 'yuning_memory'];
+    let merged = '';
+    for (const key of oldKeys) {
+      const val = await AsyncStorage.getItem(key);
+      if (val && !merged.includes(val.slice(0, 20))) {
+        merged = merged ? merged + '\n' + val : val;
+      }
     }
-    return '';
+    if (merged) await AsyncStorage.setItem(SHARED_MEMORY_KEY, merged);
+    return merged;
   } catch {
     return '';
   }
 }
 
-export async function saveMemory(memory: string, chatId?: ChatId): Promise<void> {
-  const cid = chatId || 'group';
-  await AsyncStorage.setItem(memoryKey(cid), memory.slice(-3000));
+export async function saveMemory(memory: string, _chatId?: ChatId): Promise<void> {
+  await AsyncStorage.setItem(SHARED_MEMORY_KEY, memory.slice(-3000));
 }
 
 // ========== 设置 ==========

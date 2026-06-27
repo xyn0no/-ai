@@ -16,6 +16,7 @@ import {
   View,
   FlatList,
   Text,
+  Image,
   StyleSheet,
   StatusBar,
   Platform,
@@ -28,6 +29,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CHAT_META, ChatId, getChatPreviews, clearChatHistory, getSettings, saveSettings, AppSettings } from '../storage';
 import { getGirlColor } from '../config';
+
+// 头像图片映射
+const AVATARS: Record<string, any> = {
+  yuning: require('../../assets/avatars/yuning.jpg'),
+  yufei: require('../../assets/avatars/yufei.jpg'),
+  yushuang: require('../../assets/avatars/yushuang.jpg'),
+  yuhan: require('../../assets/avatars/yuhan.jpg'),
+};
 
 interface Props {
   onEnterChat: (mode: 'single' | 'group', girl?: 'yuning' | 'yufei' | 'yushuang' | 'yuhan') => void;
@@ -188,9 +197,10 @@ export default function HomeScreen({ onEnterChat, onResetKey }: Props) {
         <View style={styles.chatRow}>
           {/* 头像 + 在线状态点 */}
           <View style={styles.avatarWrapper}>
-            <View style={[styles.avatar, { backgroundColor: color + '18', borderColor: color + '30' }]}>
-              <Text style={styles.avatarEmoji}>{meta.emoji}</Text>
-            </View>
+            <Image
+              source={AVATARS[chatId]}
+              style={[styles.avatar, { borderColor: color + '50' }]}
+            />
             <View style={[styles.onlineDot, online ? styles.onlineActive : styles.onlineOffline]} />
           </View>
 

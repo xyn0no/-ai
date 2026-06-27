@@ -12,6 +12,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   FlatList,
+  Image,
   StyleSheet,
   Text,
   ActivityIndicator,
@@ -204,6 +205,20 @@ function friendlyError(e: any): string {
   // fallback
   return '🌸雨凝: 啊刚才走神了😣 再说一次好不好～';
 }
+
+// 头像 & 背景图片映射
+const AVATARS: Record<string, any> = {
+  yuning: require('../../assets/avatars/yuning.jpg'),
+  yufei: require('../../assets/avatars/yufei.jpg'),
+  yushuang: require('../../assets/avatars/yushuang.jpg'),
+  yuhan: require('../../assets/avatars/yuhan.jpg'),
+};
+const BACKGROUNDS: Record<string, any> = {
+  yuning: require('../../assets/backgrounds/yuning.jpg'),
+  yufei: require('../../assets/backgrounds/yufei.jpg'),
+  yushuang: require('../../assets/backgrounds/yushuang.jpg'),
+  yuhan: require('../../assets/backgrounds/yuhan.jpg'),
+};
 
 // ========== 主组件 ==========
 
@@ -687,9 +702,11 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
         </TouchableOpacity>
 
         <View style={styles.headerLeft}>
-          <Text style={styles.headerEmoji}>
-            {isGroup ? '🌸' : (girl === 'yuning' ? '🌸' : girl === 'yufei' ? '❄️' : girl === 'yushuang' ? '💎' : '📚')}
-          </Text>
+          {isGroup ? (
+            <Text style={styles.headerEmoji}>🌸</Text>
+          ) : (
+            <Image source={AVATARS[girl!]} style={styles.headerAvatar} />
+          )}
           <View>
             <Text style={[styles.headerTitle, { color: theme.primary }]}>
               {isGroup ? '凝爱' : (girl === 'yuning' ? '雨凝' : girl === 'yufei' ? '雨霏' : girl === 'yushuang' ? '雨霜' : '雨涵')}
@@ -706,33 +723,44 @@ export default function ChatScreen({ mode, girl, onBack }: ChatScreenProps) {
       </View>
 
       {/* 消息列表 */}
-      <FlatList
-        ref={flatListRef}
-        data={messages}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <ChatBubble
-            text={item.text}
-            isUser={item.isUser}
-            time={item.time}
-            onLongPress={() => handleLongPress(item)}
+      <View style={styles.chatArea}>
+        {!isGroup && (
+          <Image
+            source={BACKGROUNDS[girl!]}
+            style={styles.chatBg}
+            resizeMode="contain"
           />
         )}
-        style={styles.list}
-        contentContainerStyle={styles.listContent}
-        onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyEmoji}>
-              {isGroup ? '🌸' : (girl === 'yuning' ? '🌸' : girl === 'yufei' ? '❄️' : girl === 'yushuang' ? '💎' : '📚')}
-            </Text>
-            <Text style={styles.emptyText}>
-              {isGroup ? '她们在等你' : `和${girl === 'yuning' ? '雨凝' : girl === 'yufei' ? '雨霏' : girl === 'yushuang' ? '雨霜' : '雨涵'}的私聊`}
-            </Text>
-            <Text style={styles.emptySubtext}>想说什么就发给她吧</Text>
-          </View>
-        }
-      />
+        <FlatList
+          ref={flatListRef}
+          data={messages}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => (
+            <ChatBubble
+              text={item.text}
+              isUser={item.isUser}
+              time={item.time}
+              onLongPress={() => handleLongPress(item)}
+            />
+          )}
+          style={styles.list}
+          contentContainerStyle={styles.listContent}
+          onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              {isGroup ? (
+                <Text style={styles.emptyEmoji}>🌸</Text>
+              ) : (
+                <Image source={AVATARS[girl!]} style={styles.emptyAvatar} />
+              )}
+              <Text style={styles.emptyText}>
+                {isGroup ? '她们在等你' : `和${girl === 'yuning' ? '雨凝' : girl === 'yufei' ? '雨霏' : girl === 'yushuang' ? '雨霜' : '雨涵'}的私聊`}
+              </Text>
+              <Text style={styles.emptySubtext}>想说什么就发给她吧</Text>
+            </View>
+          }
+        />
+      </View>
 
       {/* 加载指示器（点击取消） */}
       {loading && (
@@ -815,6 +843,14 @@ const styles = StyleSheet.create({
     fontSize: 32,
     marginRight: 10,
   },
+  headerAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    marginRight: 10,
+    borderWidth: 1.5,
+    borderColor: '#FFD0DD',
+  },
   headerTitle: {
     fontSize: 17,
     fontWeight: 'bold',
@@ -833,11 +869,23 @@ const styles = StyleSheet.create({
   },
   list: {
     flex: 1,
-    backgroundColor: '#FFF5F7',
+    backgroundColor: 'transparent',
   },
   listContent: {
     paddingVertical: 8,
     flexGrow: 1,
+  },
+  chatArea: {
+    flex: 1,
+    position: 'relative',
+  },
+  chatBg: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    opacity: 0.25,
   },
   empty: {
     flex: 1,
@@ -848,6 +896,14 @@ const styles = StyleSheet.create({
   emptyEmoji: {
     fontSize: 64,
     marginBottom: 16,
+  },
+  emptyAvatar: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    marginBottom: 16,
+    borderWidth: 3,
+    borderColor: '#FFD0DD',
   },
   emptyText: {
     fontSize: 18,
