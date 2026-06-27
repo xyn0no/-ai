@@ -292,14 +292,14 @@ export default function ChatScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <StatusBar barStyle="light-content" backgroundColor="#0a0a14" />
+      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
 
       {/* 顶部栏 */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Text style={styles.headerEmoji}>🌸</Text>
           <View>
-            <Text style={styles.headerTitle}>张雨凝</Text>
+            <Text style={styles.headerTitle}>凝爱</Text>
             <Text style={styles.headerStatus}>{statusText || '在线'}</Text>
           </View>
         </View>
@@ -368,7 +368,7 @@ function getDynamicContext(settings: { yandereAutoNaughty: boolean; noDescriptio
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0a0a14',
+    backgroundColor: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',
@@ -376,9 +376,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 10,
-    backgroundColor: '#0d0d1a',
+    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#1a1a2e',
+    borderBottomColor: '#FFD0DD',
     paddingTop: Platform.OS === 'android' ? 40 : 10,
   },
   headerLeft: {
@@ -392,11 +392,11 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 17,
     fontWeight: 'bold',
-    color: '#FF6B9D',
+    color: '#FF4088',
   },
   headerStatus: {
     fontSize: 11,
-    color: '#888',
+    color: '#999',
     marginTop: 1,
   },
   headerRight: {
@@ -408,6 +408,7 @@ const styles = StyleSheet.create({
   },
   list: {
     flex: 1,
+    backgroundColor: '#FFF5F7',
   },
   listContent: {
     paddingVertical: 8,
@@ -425,12 +426,12 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 18,
-    color: '#FF6B9D',
+    color: '#FF4088',
     fontWeight: '600',
   },
   emptySubtext: {
     fontSize: 13,
-    color: '#666',
+    color: '#AAA',
     marginTop: 6,
   },
   loadingBar: {
@@ -438,11 +439,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 6,
-    backgroundColor: '#0d0d1a',
+    backgroundColor: '#FFF5F7',
   },
   loadingText: {
     fontSize: 12,
-    color: '#FF6B9D',
+    color: '#FF4088',
     marginLeft: 8,
     fontStyle: 'italic',
   },

@@ -77,7 +77,7 @@ export default function SetupScreen({ onComplete }: Props) {
         {/* 顶部 */}
         <View style={styles.header}>
           <Text style={styles.emoji}>🌸</Text>
-          <Text style={styles.title}>张雨凝 AI</Text>
+          <Text style={styles.title}>凝爱</Text>
           <Text style={styles.subtitle}>四人系统 · 病娇恋爱</Text>
         </View>
 
@@ -102,7 +102,7 @@ export default function SetupScreen({ onComplete }: Props) {
             value={key}
             onChangeText={setKey}
             placeholder="sk-..."
-            placeholderTextColor="#444"
+            placeholderTextColor="#CCC"
             autoCapitalize="none"
             autoCorrect={false}
             secureTextEntry
@@ -114,7 +114,7 @@ export default function SetupScreen({ onComplete }: Props) {
             value={baseUrl}
             onChangeText={setBaseUrl}
             placeholder="https://api.deepseek.com/anthropic"
-            placeholderTextColor="#444"
+            placeholderTextColor="#CCC"
             autoCapitalize="none"
             autoCorrect={false}
           />
@@ -146,7 +146,7 @@ export default function SetupScreen({ onComplete }: Props) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0a0a14',
+    backgroundColor: '#FFFFFF',
   },
   scroll: {
     flexGrow: 1,
@@ -164,29 +164,31 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 28,
     fontWeight: 'bold',
-    color: '#FF6B9D',
+    color: '#FF4088',
     marginTop: 8,
   },
   subtitle: {
     fontSize: 14,
-    color: '#888',
+    color: '#AAA',
     marginTop: 4,
   },
   intro: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#FFF5F7',
     borderRadius: 12,
     padding: 16,
     marginBottom: 24,
+    borderWidth: 1,
+    borderColor: '#FFE0E8',
   },
   introText: {
     fontSize: 14,
-    color: '#ccc',
+    color: '#555',
     lineHeight: 22,
     textAlign: 'center',
   },
   introHint: {
     fontSize: 12,
-    color: '#777',
+    color: '#999',
     lineHeight: 18,
     textAlign: 'center',
     marginTop: 8,
@@ -196,23 +198,23 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 13,
-    color: '#aaa',
+    color: '#999',
     marginBottom: 6,
     marginLeft: 4,
   },
   input: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#FFF5F7',
     borderRadius: 10,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 14,
-    color: '#e8e8f0',
+    color: '#333',
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#2a2a3e',
+    borderColor: '#FFD0DD',
   },
   btn: {
-    backgroundColor: '#6B3FA0',
+    backgroundColor: '#FF6B9D',
     borderRadius: 24,
     paddingVertical: 14,
     alignItems: 'center',
@@ -227,14 +229,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   error: {
-    color: '#ff4757',
+    color: '#FF4088',
     fontSize: 13,
     marginBottom: 8,
   },
   footer: {
     textAlign: 'center',
     fontSize: 11,
-    color: '#444',
+    color: '#CCC',
     marginTop: 16,
   },
 });

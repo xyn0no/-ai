@@ -33,7 +33,7 @@ export default function AppEntry() {
       <View style={styles.loading}>
         <Text style={styles.loadingEmoji}>🌸</Text>
         <ActivityIndicator size="large" color="#FF6B9D" style={{ marginTop: 16 }} />
-        <Text style={styles.loadingText}>加载中...</Text>
+        <Text style={styles.loadingText}>凝爱</Text>
       </View>
     );
   }
@@ -48,7 +48,7 @@ export default function AppEntry() {
 const styles = StyleSheet.create({
   loading: {
     flex: 1,
-    backgroundColor: '#0a0a14',
+    backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -56,8 +56,9 @@ const styles = StyleSheet.create({
     fontSize: 64,
   },
   loadingText: {
-    fontSize: 14,
-    color: '#666',
+    fontSize: 18,
+    color: '#FF6B9D',
     marginTop: 8,
+    fontWeight: '600',
   },
 });

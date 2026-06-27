@@ -38,7 +38,7 @@ export default function ChatInput({ onSend, disabled }: Props) {
           value={text}
           onChangeText={setText}
           placeholder="说点什么..."
-          placeholderTextColor="#555"
+          placeholderTextColor="#BBB"
           multiline
           maxLength={2000}
           editable={!disabled}
@@ -65,32 +65,32 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    backgroundColor: '#0d0d1a',
+    backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#1a1a2e',
+    borderTopColor: '#FFD0DD',
   },
   input: {
     flex: 1,
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#FFF0F3',
     borderRadius: 20,
     paddingHorizontal: 16,
     paddingVertical: 10,
     fontSize: 15,
-    color: '#e8e8f0',
+    color: '#333',
     maxHeight: 100,
   },
   sendBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#6B3FA0',
+    backgroundColor: '#FF6B9D',
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: 8,
   },
   sendBtnDisabled: {
-    backgroundColor: '#2a1a3a',
-    opacity: 0.5,
+    backgroundColor: '#FFD0DD',
+    opacity: 0.6,
   },
   sendBtnText: {
     color: '#fff',
